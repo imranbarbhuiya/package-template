@@ -7,54 +7,11 @@ on:
   pull_request:
 
 jobs:
-  Linting:
-    name: Linting
+  checks:
+    name: Lint, test and build
     runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Project
-        uses: actions/checkout@v7.0.1
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: latest
-      - name: Use Node.js v24
-        uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 24
-      - name: Install Dependencies
-        run: bun install --frozen-lockfile
-      - name: Run Oxlint
-        run: bun run lint:check --format github
-      - name: Check Formatting
-        run: bun run format:check
-
-  Testing:
-    name: Unit Tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Project
-        uses: actions/checkout@v7.0.1
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: latest
-      - name: Use Node.js v24
-        uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 24
-      - name: Install Dependencies
-        run: bun install --frozen-lockfile
-      - name: Run tests
-        run: bun run test --coverage
-      - name: Store code coverage report
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: coverage
-          path: coverage/
-
-  Building:
-    name: Compile source code
-    runs-on: ubuntu-latest
+    outputs:
+      coverage: ${{ steps.coverage.outcome }}
     steps:
       - name: Checkout Project
         uses: actions/checkout@v7.0.1
@@ -69,15 +26,35 @@ jobs:
         with:
           node-version: 24
       - name: Install Dependencies
+        id: install
         run: bun install --frozen-lockfile
+      - name: Run Oxlint
+        run: bun run lint:check --format github
+      - name: Check Formatting
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run format:check
+      - name: Run tests
+        id: test
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: bun run test --coverage
+      - name: Store code coverage report
+        id: coverage
+        if: ${{ !cancelled() && steps.test.outcome == 'success' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: coverage
+          path: coverage/
       - name: Typecheck
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run typecheck --pretty false
       - name: Build Code
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: bun run build
 
   Upload_Coverage_Report:
     name: Upload coverage report to codecov
-    needs: Testing
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.coverage == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Project
